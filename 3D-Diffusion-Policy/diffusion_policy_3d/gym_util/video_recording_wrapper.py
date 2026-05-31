@@ -30,14 +30,24 @@ class SimpleVideoRecordingWrapper(gym.Wrapper):
         self.step_count = 1
         return obs
     
-    def step(self, action):
-        result = super().step(action)
-        self.step_count += 1
-        
+    def _record_frame(self):
         frame = self.env.render(mode=self.mode)
         assert frame.dtype == np.uint8
         self.frames.append(frame)
-        
+
+    def step_without_observation(self, action):
+        if hasattr(self.env, "step_without_observation"):
+            result = self.env.step_without_observation(action)
+        else:
+            result = self.env.step(action)
+        self.step_count += 1
+        self._record_frame()
+        return result
+
+    def step(self, action):
+        result = super().step(action)
+        self.step_count += 1
+        self._record_frame()
         return result
     
     def get_video(self):

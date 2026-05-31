@@ -5,6 +5,8 @@
 
 
 DEBUG=False
+wandb_mode=offline
+save_ckpt=False
 
 alg_name=${1}
 task_name=${2}
@@ -12,12 +14,12 @@ config_name=${alg_name}
 addition_info=${3}
 seed=${4}
 exp_name=${task_name}-${alg_name}-${addition_info}
-run_dir="data/outputs/${exp_name}_seed${seed}"
+run_dir="/home/cyf5/3D-Diffusion-Policy/outputs/${exp_name}_seed${seed}"
 
 gpu_id=${5}
 
 
-cd 3D-Diffusion-Policy
+cd /home/cyf5/3D-Diffusion-Policy/3D-Diffusion-Policy
 
 export HYDRA_FULL_ERROR=1
 export CUDA_VISIBLE_DEVICES=${gpu_id}

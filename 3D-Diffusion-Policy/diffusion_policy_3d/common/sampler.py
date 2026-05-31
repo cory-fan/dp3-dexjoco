@@ -47,6 +47,57 @@ def create_indices(
     return indices
 
 
+@numba.jit(nopython=True)
+def create_indices_strided(
+    episode_ends: np.ndarray,
+    sequence_length: int,
+    episode_mask: np.ndarray,
+    stride: int = 1,
+    pad_before: int = 0,
+    pad_after: int = 0,
+    debug: bool = True,
+) -> np.ndarray:
+    episode_mask.shape == episode_ends.shape
+    stride = max(stride, 1)
+    pad_before = min(max(pad_before, 0), sequence_length - 1)
+    pad_after = min(max(pad_after, 0), sequence_length - 1)
+
+    indices = list()
+    for i in range(len(episode_ends)):
+        if not episode_mask[i]:
+            continue
+        episode_start = 0
+        if i > 0:
+            episode_start = episode_ends[i - 1]
+        episode_end = episode_ends[i]
+        episode_length = episode_end - episode_start
+        policy_length = ((episode_length - 1) // stride) + 1
+
+        min_start = -pad_before
+        max_start = policy_length - sequence_length + pad_after
+        for idx in range(min_start, max_start + 1):
+            valid_policy_start = max(idx, 0)
+            valid_policy_end = min(idx + sequence_length, policy_length)
+            sample_start_idx = valid_policy_start - idx
+            sample_end_idx = sample_start_idx + (valid_policy_end - valid_policy_start)
+            buffer_start_idx = episode_start + valid_policy_start * stride
+            n_valid = valid_policy_end - valid_policy_start
+            buffer_end_idx = buffer_start_idx + n_valid * stride
+            if debug:
+                assert sample_start_idx >= 0
+                assert sample_end_idx <= sequence_length
+                assert n_valid == (sample_end_idx - sample_start_idx)
+                assert n_valid > 0
+            indices.append([
+                buffer_start_idx,
+                buffer_end_idx,
+                sample_start_idx,
+                sample_end_idx,
+            ])
+    indices = np.array(indices)
+    return indices
+
+
 def get_val_mask(n_episodes, val_ratio, seed=0):
     val_mask = np.zeros(n_episodes, dtype=bool)
     if val_ratio <= 0:
@@ -80,6 +131,7 @@ class SequenceSampler:
         sequence_length:int,
         pad_before:int=0,
         pad_after:int=0,
+        stride:int=1,
         keys=None,
         key_first_k=dict(),
         episode_mask: Optional[np.ndarray]=None,
@@ -91,6 +143,7 @@ class SequenceSampler:
 
         super().__init__()
         assert(sequence_length >= 1)
+        assert(stride >= 1)
         if keys is None:
             keys = list(replay_buffer.keys())
         
@@ -99,12 +152,21 @@ class SequenceSampler:
             episode_mask = np.ones(episode_ends.shape, dtype=bool)
 
         if np.any(episode_mask):
-            indices = create_indices(episode_ends, 
-                sequence_length=sequence_length, 
-                pad_before=pad_before, 
-                pad_after=pad_after,
-                episode_mask=episode_mask
-                )
+            if stride == 1:
+                indices = create_indices(episode_ends, 
+                    sequence_length=sequence_length, 
+                    pad_before=pad_before, 
+                    pad_after=pad_after,
+                    episode_mask=episode_mask
+                    )
+            else:
+                indices = create_indices_strided(episode_ends,
+                    sequence_length=sequence_length,
+                    pad_before=pad_before,
+                    pad_after=pad_after,
+                    episode_mask=episode_mask,
+                    stride=stride
+                    )
         else:
             indices = np.zeros((0,4), dtype=np.int64)
 
@@ -112,6 +174,7 @@ class SequenceSampler:
         self.indices = indices 
         self.keys = list(keys) # prevent OmegaConf list performance problem
         self.sequence_length = sequence_length
+        self.stride = stride
         self.replay_buffer = replay_buffer
         self.key_first_k = key_first_k
     
@@ -126,17 +189,17 @@ class SequenceSampler:
             input_arr = self.replay_buffer[key]
             # performance optimization, avoid small allocation if possible
             if key not in self.key_first_k:
-                sample = input_arr[buffer_start_idx:buffer_end_idx]
+                sample = input_arr[buffer_start_idx:buffer_end_idx:self.stride]
             else:
                 # performance optimization, only load used obs steps
-                n_data = buffer_end_idx - buffer_start_idx
+                n_data = sample_end_idx - sample_start_idx
                 k_data = min(self.key_first_k[key], n_data)
                 # fill value with Nan to catch bugs
                 # the non-loaded region should never be used
                 sample = np.full((n_data,) + input_arr.shape[1:], 
                     fill_value=np.nan, dtype=input_arr.dtype)
                 try:
-                    sample[:k_data] = input_arr[buffer_start_idx:buffer_start_idx+k_data]
+                    sample[:k_data] = input_arr[buffer_start_idx:buffer_start_idx+k_data*self.stride:self.stride]
                 except Exception as e:
                     import pdb; pdb.set_trace()
             data = sample

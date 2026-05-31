@@ -1,0 +1,42 @@
+name: dexjoco_pinch_tongs
+
+task_name: pinch_tongs
+
+shape_meta: &shape_meta
+  obs:
+    point_cloud:
+      shape: [512, 3]
+      type: point_cloud
+    agent_pos:
+      shape: [31]
+      type: low_dim
+  action:
+    shape: [22]
+
+env_runner:
+  _target_: diffusion_policy_3d.env_runner.dexjoco_runner.DexJoCoRunner
+  eval_episodes: 20
+  max_steps: 300
+  n_obs_steps: ${n_obs_steps}
+  n_action_steps: ${n_action_steps}
+  fps: 10
+  control_dt: 0.1
+  task_name: pinch_tongs
+  num_points: 512
+  point_camera: ego
+  render_camera: ego
+  use_point_crop: ${policy.use_point_crop}
+  point_sampling_method: fps
+  randomize: false
+  randomize_dynamics: false
+
+dataset:
+  _target_: diffusion_policy_3d.dataset.dexjoco_dataset.DexJoCoDataset
+  zarr_path: data/dexjoco_pinch_tongs_expert.zarr
+  horizon: ${horizon}
+  pad_before: ${eval:'${n_obs_steps}-1'}
+  pad_after: ${eval:'${n_action_steps}-1'}
+  seed: 42
+  val_ratio: 0.02
+  max_train_episodes: 90
+  task_name: pinch_tongs

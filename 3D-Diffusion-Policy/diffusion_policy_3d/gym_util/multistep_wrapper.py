@@ -138,13 +138,20 @@ class MultiStepWrapper(gym.Wrapper):
         """
         actions: (n_action_steps,) + action_shape
         """
-        for act in action:
+        actions = list(action)
+        observe_from = max(0, len(actions) - self.n_obs_steps)
+        for action_idx, act in enumerate(actions):
             if len(self.done) > 0 and self.done[-1]:
                 # termination
                 break
-            observation, reward, done, info = super().step(act)
+            should_observe = action_idx >= observe_from
+            if should_observe or not hasattr(self.env, "step_without_observation"):
+                observation, reward, done, info = super().step(act)
+            else:
+                observation, reward, done, info = self.env.step_without_observation(act)
 
-            self.obs.append(observation)
+            if observation is not None:
+                self.obs.append(observation)
             self.reward.append(reward)
             if (self.max_episode_steps is not None) \
                 and (len(self.reward) >= self.max_episode_steps):

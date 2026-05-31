@@ -3,11 +3,12 @@ if __name__ == "__main__":
     import os
     import pathlib
 
-    ROOT_DIR = str(pathlib.Path(__file__).parent.parent.parent)
+    ROOT_DIR = str(pathlib.Path(__file__).parent.parent)
     sys.path.append(ROOT_DIR)
     os.chdir(ROOT_DIR)
 
 import os
+import csv
 import hydra
 import torch
 import dill
@@ -23,6 +24,7 @@ from termcolor import cprint
 import shutil
 import time
 import threading
+import atexit
 from hydra.core.hydra_config import HydraConfig
 from diffusion_policy_3d.policy.dp3 import DP3
 from diffusion_policy_3d.dataset.base_dataset import BaseDataset
@@ -140,6 +142,8 @@ class TrainDP3Workspace:
 
         if env_runner is not None:
             assert isinstance(env_runner, BaseRunner)
+            if hasattr(env_runner, "close"):
+                atexit.register(env_runner.close)
         
         cfg.logging.name = str(cfg.logging.name)
         cprint("-----------------------------", "yellow")
@@ -259,6 +263,7 @@ class TrainDP3Workspace:
                 # print(f"rollout time: {t4-t3:.3f}")
                 # log all
                 step_log.update(runner_log)
+                self._record_rollout_success_rate(step_log, runner_log)
 
             
                 
@@ -349,6 +354,8 @@ class TrainDP3Workspace:
             cfg.task.env_runner,
             output_dir=self.output_dir)
         assert isinstance(env_runner, BaseRunner)
+        if hasattr(env_runner, "close"):
+            atexit.register(env_runner.close)
         policy = self.model
         if cfg.training.use_ema:
             policy = self.ema_model
@@ -362,6 +369,34 @@ class TrainDP3Workspace:
         for key, value in runner_log.items():
             if isinstance(value, float):
                 cprint(f"{key}: {value:.4f}", 'magenta')
+
+    def _record_rollout_success_rate(self, step_log, runner_log):
+        success_rate = runner_log.get('mean_success_rates')
+        if success_rate is None:
+            success_rate = runner_log.get('test_mean_score')
+        if success_rate is None:
+            return
+
+        success_rate = float(success_rate)
+        step_log['rollout_success_rate'] = success_rate
+
+        csv_path = pathlib.Path(self.output_dir).joinpath('rollout_success_rates.csv')
+        csv_path.parent.mkdir(parents=True, exist_ok=True)
+        write_header = not csv_path.exists()
+        with csv_path.open('a', newline='') as f:
+            writer = csv.DictWriter(
+                f,
+                fieldnames=['epoch', 'global_step', 'rollout_success_rate'],
+            )
+            if write_header:
+                writer.writeheader()
+            writer.writerow({
+                'epoch': self.epoch,
+                'global_step': self.global_step,
+                'rollout_success_rate': success_rate,
+            })
+        cprint(f"rollout_success_rate: {success_rate:.4f}", 'green')
+        cprint(f"Recorded rollout success rate: {csv_path}", 'green')
         
     @property
     def output_dir(self):

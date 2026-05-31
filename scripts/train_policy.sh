@@ -15,7 +15,7 @@ config_name=${alg_name}
 addition_info=${3}
 seed=${4}
 exp_name=${task_name}-${alg_name}-${addition_info}
-run_dir="data/outputs/${exp_name}_seed${seed}"
+run_dir="/home/cyf5/3D-Diffusion-Policy/outputs/${exp_name}_seed${seed}"
 
 
 # gpu_id=$(bash scripts/find_gpu.sh)
@@ -34,7 +34,7 @@ else
     echo -e "\033[33mTrain mode\033[0m"
 fi
 
-cd 3D-Diffusion-Policy
+cd /home/cyf5/3D-Diffusion-Policy/3D-Diffusion-Policy
 
 
 export HYDRA_FULL_ERROR=1 
